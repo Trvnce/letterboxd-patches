@@ -27,6 +27,26 @@ de desde Play Store.
 | **Bardo bridge** | Deja que Bardo use Letterboxd con tu sesión: notas, amigos, reseñas y diario, y actualizar tu watchlist y tu diario. |
 
 <!-- PATCHES_START -->
+> **[v1.0.0](https://github.com/Trvnce/letterboxd-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;3 patches total
+<details open>
+<summary>📦 Letterboxd&nbsp;&nbsp;•&nbsp;&nbsp;3 patches</summary>
+<br>
+
+**Package name:** `com.letterboxd.letterboxd`
+
+**🎯 Supported versions:**
+
+| 3.6.7 |
+| :---: |
+
+| 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
+|----------|----------------|-----------|
+| [Bardo bridge](#bardo-bridge) | Permite a Bardo usar Letterboxd con tu sesión: leer notas, amigos, reseñas y tu diario, y actualizar tu watchlist y tu diario. Solo responde a Bardo (comprueba su firma). |  |
+| [Bardo buttons](#bardo-buttons) | Añade a la ficha de película el logo de Bardo junto al botón de tráiler (abre la película en Bardo: la ficha del servidor si está en Plex, o la de Descubrir). |  |
+| [Bardo where to watch](#bardo-where-to-watch) | Añade el logo de Bardo a «Dónde verlo» cuando la película está en tu servidor (según lo que Bardo deja en el puente). El distintivo OWN sigue siendo el de Letterboxd. |  |
+
+</details>
+
 <!-- PATCHES_END -->
 
 ## Privacidad
