@@ -40,9 +40,9 @@ repositorio de [mvaishak](https://github.com/mvaishak/letterboxd-morphe-patches)
 juntos sin chocar (comprobado con Letterboxd 3.6.7 y su versión 3.0.1).
 
 <!-- PATCHES_START -->
-> **[v1.1.0](https://github.com/Trvnce/letterboxd-patches/releases/tag/v1.1.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;7 patches total
+> **[v1.2.0](https://github.com/Trvnce/letterboxd-patches/releases/tag/v1.2.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;6 patches total
 <details open>
-<summary>📦 Letterboxd&nbsp;&nbsp;•&nbsp;&nbsp;7 patches</summary>
+<summary>📦 Letterboxd&nbsp;&nbsp;•&nbsp;&nbsp;6 patches</summary>
 <br>
 
 **Package name:** `com.letterboxd.letterboxd`
@@ -54,11 +54,10 @@ juntos sin chocar (comprobado con Letterboxd 3.6.7 y su versión 3.0.1).
 
 | 💊&nbsp;Patch | 📜&nbsp;Description | ⚙️&nbsp;Options |
 |----------|----------------|-----------|
-| [Bardo OLED theme](#bardo-oled-theme) | Añade a Ajustes (rueda del perfil) un interruptor «Negro puro (OLED)», apagado por defecto. Android 12 o superior; se aplica al reiniciar la app. |  |
 | [Bardo bridge](#bardo-bridge) | Permite a Bardo usar Letterboxd con tu sesión: leer notas, amigos, reseñas y tu diario, y actualizar tu watchlist y tu diario. Solo responde a Bardo (comprueba su firma). |  |
 | [Bardo buttons](#bardo-buttons) | Añade a la ficha de película el logo de Bardo junto al botón de tráiler (abre la película en Bardo: la ficha del servidor si está en Plex, o la de Descubrir). |  |
 | [Bardo recently added](#bardo-recently-added) | Añade al inicio una fila «Recién llegado a Bardo» con las últimas películas de tu servidor (en el hueco del Video Store). Bardo solo deja ids de TMDB en el puente; los pósters son los de Letterboxd. Necesita «Bardo bridge». |  |
-| [Bardo watchlist filter](#bardo-watchlist-filter) | En los filtros de una watchlist, «Service» ofrece Bardo: deja solo las películas que están en tu servidor (según lo que Bardo deja en el puente). Necesita «Bardo bridge». |  |
+| [Bardo watchlist filter](#bardo-watchlist-filter) | En los filtros de una watchlist, «Service» ofrece Bardo (con su logo): deja solo las películas que están en tu servidor (según lo que Bardo deja en el puente). Necesita «Bardo bridge». |  |
 | [Bardo where to watch](#bardo-where-to-watch) | Añade el logo de Bardo a «Dónde verlo» cuando la película está en tu servidor (según lo que Bardo deja en el puente). El distintivo OWN sigue siendo el de Letterboxd. |  |
 | [Hide Video Store](#hide-video-store) | Oculta el Video Store de Letterboxd: el banner de alquiler de la ficha, el carrusel del inicio y la fila de «Browse by» del buscador. |  |
 

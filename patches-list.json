@@ -1,41 +1,7 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "patches": [
-    {
-      "name": "Bardo OLED theme",
-      "description": "Añade a Ajustes (rueda del perfil) un interruptor «Negro puro (OLED)», apagado por defecto. Android 12 o superior; se aplica al reiniciar la app.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.letterboxd.letterboxd",
-          "name": "Letterboxd",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#202830",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": null,
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": null,
-              "description": null
-            },
-            {
-              "version": "3.6.7",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": null,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
     {
       "name": "Bardo bridge",
       "description": "Permite a Bardo usar Letterboxd con tu sesión: leer notas, amigos, reseñas y tu diario, y actualizar tu watchlist y tu diario. Solo responde a Bardo (comprueba su firma).",
@@ -140,7 +106,7 @@
     },
     {
       "name": "Bardo watchlist filter",
-      "description": "En los filtros de una watchlist, «Service» ofrece Bardo: deja solo las películas que están en tu servidor (según lo que Bardo deja en el puente). Necesita «Bardo bridge».",
+      "description": "En los filtros de una watchlist, «Service» ofrece Bardo (con su logo): deja solo las películas que están en tu servidor (según lo que Bardo deja en el puente). Necesita «Bardo bridge».",
       "default": true,
       "category": null,
       "compatiblePackages": [
