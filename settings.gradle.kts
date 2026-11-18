@@ -4,6 +4,8 @@ pluginManagement {
     repositories {
         mavenLocal()
         gradlePluginPortal()
+        // El portal de plugins ya no sirve de espejo de Maven Central (kotlin-stdlib, etc.).
+        mavenCentral()
         google()
         maven {
             name = "GitHubPackages"
