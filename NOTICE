@@ -27,9 +27,3 @@ Código de terceros
 - «Hide Video Store» (patches/.../videostore/HideVideoStorePatch.kt) está basado en el parche
   del mismo nombre de ethanm6/letterboxd-stremio-morphe-patch
   (https://github.com/ethanm6/letterboxd-stremio-morphe-patch), GPL-3.0.
-
-- El tema OLED (BardoTheme.java, MiniArsc.java) usa la tabla de colores y MiniArsc.java de
-  mvaishak/letterboxd-morphe-patches (https://github.com/mvaishak/letterboxd-morphe-patches),
-  GPL-3.0. La técnica de overlay .arsc en tiempo de ejecución con ResourcesLoader viene de
-  Piko (https://github.com/crimera/piko), GPL-3.0 con términos adicionales de la sección 7;
-  ver su repositorio para el texto de esos términos.

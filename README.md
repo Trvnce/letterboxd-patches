@@ -27,7 +27,6 @@ de desde Play Store.
 | **Bardo bridge** | Deja que Bardo use Letterboxd con tu sesión: notas, amigos, reseñas y diario, y actualizar tu watchlist y tu diario. |
 | **Bardo recently added** | Una fila «Recién llegado a Bardo» en el inicio con las últimas películas de tu servidor. Tocar abre la ficha de Letterboxd; mantener pulsado, la película en Bardo. |
 | **Bardo watchlist filter** | En los filtros de una watchlist (la tuya o la de otro), «Service» › **Bardo** deja solo lo que está en tu servidor. |
-| **Bardo OLED theme** | Interruptor «Negro puro (OLED)» en Ajustes (rueda del perfil › sección Bardo), apagado por defecto. Android 12+. |
 | **Hide Video Store** | Quita el Video Store: el banner de alquiler de la ficha, el carrusel del inicio y la fila del buscador. |
 
 Bardo solo deja en el puente ids de TMDB (qué hay en tu servidor y qué ha llegado último):

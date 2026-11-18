@@ -1,13 +1,20 @@
 package app.bardo.letterboxd.extension;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
+import android.widget.ImageView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.net.URL;
@@ -26,7 +33,8 @@ import java.util.Set;
  * {@code filmId} de la API): Letterboxd sigue ordenando, combinando con los otros filtros y
  * paginando él. La API admite hasta 100 ids, así que se usan las 100 primeras.
  *
- * <p>Solo en watchlists: en el resto de listas «Bardo» no sale entre los servicios.
+ * <p>Sale el primero de los servicios, debajo de «Any Favorite Service», con el logo de Bardo
+ * ({@link #onBindService}). Solo en watchlists: en el resto de listas no sale.
  */
 @SuppressWarnings("unused")
 public final class BardoWatchlistFilter {
@@ -36,12 +44,16 @@ public final class BardoWatchlistFilter {
     /** Id del servicio falso. Nunca llega a la API: {@link #onRequest} lo quita antes. */
     static final String SERVICE_ID = "bardo";
 
+    /** Los servicios «de mentira» de Letterboxd («my-services-all» = Any Favorite Service). */
+    private static final String FAVORITES_PREFIX = "my-services";
+
     private static final int MAX_IDS = 100;
 
     /** Un LID que no existe: con la lista vacía la API devolvería la watchlist ENTERA. */
     private static final String NO_FILM = "bardo-none";
 
     private static volatile Object service;
+    private static volatile Bitmap icon;
 
     private BardoWatchlistFilter() {
     }
@@ -60,11 +72,17 @@ public final class BardoWatchlistFilter {
             }
             Object bardo = bardoService();
             if (bardo == null) return services;
+            // Debajo de los «my-services-*» de la cabeza de la lista («Any Favorite Service»):
+            // el primero de los servicios de verdad.
             List<Object> out = new ArrayList<>();
-            out.add(bardo);
+            int at = 0;
             for (Object s : services) {
-                if (!SERVICE_ID.equals(idOf(s))) out.add(s);
+                String id = idOf(s);
+                if (SERVICE_ID.equals(id)) continue;
+                out.add(s);
+                if (id != null && id.startsWith(FAVORITES_PREFIX)) at = out.size();
             }
+            out.add(at, bardo);
             return out;
         } catch (Throwable t) {
             Log.w(TAG, "onServices falló", t);
@@ -111,35 +129,95 @@ public final class BardoWatchlistFilter {
 
     // ---------------------------------------------------------------------------------------------
 
-    /** {@code Service("bardo", "Bardo", icono, icono)}, con el logo de Bardo como icono. */
+    /**
+     * {@code Service("bardo", "Bardo", null, null)}. Sin icono a propósito: el adapter del
+     * filtro lo carga con Glide desde una {@code java.net.URL}, que solo sabe de http(s) (un
+     * {@code file://} acaba en un ClassCastException de HttpUrlFetcher y no pinta nada). El
+     * logo lo pone {@link #onBindService} directamente en la fila.
+     */
     private static Object bardoService() throws Throwable {
         Object cached = service;
         if (cached != null) return cached;
         Class<?> type = Class.forName("com.letterboxd.api.model.Service");
-        URL icon = logoUrl();
         Constructor<?> ctor = type.getConstructor(String.class, String.class, URL.class, URL.class);
-        Object created = ctor.newInstance(SERVICE_ID, "Bardo", icon, icon);
+        Object created = ctor.newInstance(SERVICE_ID, "Bardo", null, null);
         service = created;
         return created;
     }
 
-    /** El logo de Bardo copiado a la caché de la app, como {@code file://}. */
-    private static URL logoUrl() {
+    /**
+     * Punto de inyección: {@code FilterServiceListAdapter.onBindViewHolder}, en la rama de
+     * {@code ServiceRow.ServiceItem}, justo antes de que mire el icono del servicio (el nombre,
+     * el toque y la marca de elegido ya están puestos).
+     *
+     * @param holder el {@code CheckmarkViewHolder} de la fila
+     * @param item   el {@code ServiceRow.ServiceItem}
+     * @return true si era la fila de Bardo y ya tiene su logo (el adapter no sigue con Glide)
+     */
+    public static boolean onBindService(Object holder, Object item) {
         try {
-            Context context = (Context) Class.forName("android.app.ActivityThread")
-                    .getMethod("currentApplication").invoke(null);
-            if (context == null) return null;
-            File file = new File(context.getCacheDir(), "bardo_service_logo.png");
-            if (!file.exists()) {
-                try (FileOutputStream out = new FileOutputStream(file)) {
-                    BardoPatch.logo().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
-                }
-            }
-            return file.toURI().toURL();
+            Object rowService = item.getClass().getMethod("getService").invoke(item);
+            if (!SERVICE_ID.equals(idOf(rowService))) return false;
+            Object binding = holder.getClass().getMethod("getBinding").invoke(holder);
+            Object view = BardoPatch.field(binding, "icStartImageview");
+            if (!(view instanceof ImageView)) return false;
+            ImageView image = (ImageView) view;
+            cancelGlide(image);
+            image.setImageBitmap(icon(image.getContext()));
+            image.setVisibility(View.VISIBLE);
+            return true;
         } catch (Throwable t) {
-            Log.w(TAG, "No se pudo preparar el logo", t);
-            return null;
+            Log.w(TAG, "onBindService falló", t);
+            return false;
         }
+    }
+
+    /**
+     * La fila es reciclada: si traía a medias la carga del icono de otro servicio, Glide lo
+     * pintaría encima del logo al terminar. {@code Glide.with(context).clear(view)} la anula.
+     */
+    private static void cancelGlide(ImageView image) {
+        try {
+            Class<?> glide = Class.forName("com.bumptech.glide.Glide");
+            Object manager = glide.getMethod("with", Context.class).invoke(null, image.getContext());
+            manager.getClass().getMethod("clear", View.class).invoke(manager, image);
+        } catch (Throwable t) {
+            Log.w(TAG, "No se pudo anular la carga anterior del icono", t);
+        }
+    }
+
+    /**
+     * El logo de Bardo con la misma silueta que los iconos de los demás servicios: Letterboxd
+     * les aplica {@code MaskTransformation(R.drawable.mask_service)} (pinta la máscara y, encima
+     * y solo donde hay máscara, el icono). La vista mide 24 dp ({@code item_check_row}).
+     */
+    private static Bitmap icon(Context context) {
+        Bitmap cached = icon;
+        if (cached != null) return cached;
+        Bitmap logo = BardoPatch.logo();
+        int size = BardoPatch.dp(context, 24);
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        RectF bounds = new RectF(0, 0, size, size);
+        Drawable mask = null;
+        try {
+            int id = context.getResources().getIdentifier(
+                    "mask_service", "drawable", context.getPackageName());
+            if (id != 0) mask = context.getDrawable(id);
+        } catch (Throwable ignored) {
+        }
+        if (mask != null) {
+            mask.setBounds(0, 0, size, size);
+            mask.draw(canvas);
+        } else {
+            float radius = size / 5f;
+            canvas.drawRoundRect(bounds, radius, radius, paint);
+        }
+        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+        canvas.drawBitmap(logo, null, bounds, paint);
+        icon = out;
+        return out;
     }
 
     private static String idOf(Object service) {

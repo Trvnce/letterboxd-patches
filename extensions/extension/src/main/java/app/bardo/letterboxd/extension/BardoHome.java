@@ -1,28 +1,18 @@
 package app.bardo.letterboxd.extension;
 
 import android.content.Context;
-import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.Outline;
-import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
+import android.content.res.Resources;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.util.LruCache;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
-import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
+import java.lang.reflect.Constructor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -32,14 +22,18 @@ import java.util.concurrent.Executors;
  * Fila «Recién llegado a Bardo» del inicio de Letterboxd.
  *
  * <p>Va justo después del carrusel del Video Store (que el parche «Hide Video Store» deja
- * oculto): una cabecera con el estilo de las otras filas y los pósters, los de Letterboxd, de
- * las últimas películas que Bardo dejó en el puente ({@code setLibrary} con «recent»). Bardo
- * solo pasa ids de TMDB; las fichas y los pósters se piden a la API de Letterboxd, como
- * cualquier otra fila.
+ * oculto) y es una fila NATIVA más: la misma cabecera que «Popular with friends» (márgenes y
+ * estilo de texto) y el mismo {@code RecyclerView} con el {@code FilmSummaryListAdapter} de la
+ * app, su {@code setShelfSpacing} y su {@code FilmSelectionListener}. Así el póster mide lo
+ * mismo, se pinta igual (PosterView) y se comporta igual: tocar abre la ficha y mantener
+ * pulsado hace lo que en cualquier otro póster de esas filas.
  *
- * <p>Tocar abre la ficha de Letterboxd (con el botón de Bardo); mantener pulsado abre la
- * película directamente en Bardo. Sin recientes (Bardo antiguo, o nunca los mandó) la fila no
- * aparece.
+ * <p>Bardo solo deja ids de TMDB en el puente ({@code setLibrary} con «recent»); las películas
+ * ({@code FilmSummary}) se piden a la API de Letterboxd en un hilo de fondo. Sin recientes
+ * (Bardo antiguo, o nunca los mandó) la fila no aparece.
+ *
+ * <p>No lleva chevron: el de las otras filas abre un listado («ver todo») hecho con un
+ * {@code FilmsRequestBuilder}, que no admite una lista concreta de películas.
  */
 @SuppressWarnings("unused")
 public final class BardoHome {
@@ -49,14 +43,11 @@ public final class BardoHome {
     private static final int MAX_FILMS = 20;
     private static final long REFRESH_MS = 6 * 60 * 60 * 1000L;
 
-    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    private static final String PKG_ITEM = "com.letterboxd.letterboxd.ui.item.";
+    private static final String RECYCLER = "androidx.recyclerview.widget.RecyclerView";
+
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final LruCache<String, Bitmap> POSTERS = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
-        @Override
-        protected int sizeOf(String key, Bitmap value) {
-            return value.getByteCount();
-        }
-    };
 
     /** Las películas ya resueltas y para qué biblioteca (sello) y cuándo. */
     private static volatile List<Object> films;
@@ -84,7 +75,7 @@ public final class BardoHome {
             if (existing != null) {
                 section = (Section) existing.getTag(R_KEY);
             } else {
-                section = new Section(content.getContext(), binding);
+                section = new Section(content.getContext(), fragment, binding);
                 int at = content.indexOfChild((View) anchor);
                 content.addView(section.root, at < 0 ? content.getChildCount() : at + 1,
                         new LinearLayout.LayoutParams(
@@ -112,6 +103,7 @@ public final class BardoHome {
                 && System.currentTimeMillis() - filmsAt < REFRESH_MS;
         if (ready != null) section.show(ready);
         if (fresh) return;
+        // La API bloquea: siempre en el hilo de fondo, nunca en el principal.
         IO.execute(new Runnable() {
             @Override
             public void run() {
@@ -134,181 +126,170 @@ public final class BardoHome {
         });
     }
 
-    /** La sección: cabecera + fila horizontal de pósters. */
+    /**
+     * La sección, calcada de las del layout {@code fragment_signed_in_popular_films}:
+     *
+     * <pre>
+     * LinearLayout vertical
+     *   LinearLayout horizontal (cabecera): marginTop activity_vertical_margin,
+     *       marginBottom item_margin, paddingHorizontal activity_horizontal_margin
+     *     LinearLayout vertical (peso 1) › TextView TextAppearance.Letterboxd.DisplaySmall
+     *   RecyclerView horizontal + setShelfSpacing + allowHorizontalNestedScrolling
+     * </pre>
+     */
     private static final class Section {
         final LinearLayout root;
-        final LinearLayout row;
-        final int posterWidth;
-        final int posterHeight;
-        final int gap;
+        /** El {@code FilmSummaryListAdapter} de la app. */
+        final Object adapter;
+        final View recycler;
 
-        Section(Context context, Object binding) {
+        Section(Context context, Object fragment, Object binding) throws Throwable {
             root = new LinearLayout(context);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setTag(TAG_SECTION);
             root.setTag(R_KEY, this);
             root.setVisibility(View.GONE);
 
-            int side = BardoPatch.dp(context, 16);
-            gap = BardoPatch.dp(context, 8);
-            int screen = context.getResources().getDisplayMetrics().widthPixels;
-            posterWidth = (screen - side * 2 - gap * 3) / 4;
-            posterHeight = posterWidth * 3 / 2;
+            root.addView(header(context, binding));
 
-            root.addView(header(context, binding, side));
-
-            HorizontalScrollView scroll = new HorizontalScrollView(context);
-            scroll.setHorizontalScrollBarEnabled(false);
-            scroll.setClipToPadding(false);
-            scroll.setPadding(side, 0, side, BardoPatch.dp(context, 20));
-            row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            scroll.addView(row);
-            root.addView(scroll);
+            // El mismo RecyclerView que «Popular with friends» (configurePopularWithFriends).
+            Class<?> recyclerClass = Class.forName(RECYCLER);
+            recycler = (View) recyclerClass.getConstructor(Context.class).newInstance(context);
+            Class<?> listenerClass = Class.forName(
+                    "com.letterboxd.letterboxd.ui.interaction.FilmSelectionListener");
+            adapter = Class.forName(PKG_ITEM + "FilmSummaryListAdapter")
+                    .getConstructor(listenerClass)
+                    .newInstance(listener(fragment, context, listenerClass));
+            recyclerClass.getMethod("setAdapter", Class.forName(RECYCLER + "$Adapter"))
+                    .invoke(recycler, adapter);
+            Object layoutManager = Class.forName("androidx.recyclerview.widget.LinearLayoutManager")
+                    .getConstructor(Context.class, int.class, boolean.class)
+                    .newInstance(context, 0 /* HORIZONTAL */, false);
+            recyclerClass.getMethod("setLayoutManager", Class.forName(RECYCLER + "$LayoutManager"))
+                    .invoke(recycler, layoutManager);
+            recyclerClass.getMethod("setHasFixedSize", boolean.class).invoke(recycler, true);
+            Class<?> recyclerKt = Class.forName("com.letterboxd.letterboxd.ui.extensions.RecyclerViewKt");
+            recyclerKt.getMethod("setShelfSpacing", recyclerClass).invoke(null, recycler);
+            recyclerKt.getMethod("allowHorizontalNestedScrolling", recyclerClass).invoke(null, recycler);
+            root.addView(recycler, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        /** Cabecera calcada de «Popular this week» (mismo texto, márgenes y color). */
-        private View header(Context context, Object binding, int side) {
-            TextView title = new TextView(context);
-            title.setText(BardoPatch.isSpanish() ? "Recién llegado a Bardo" : "New on Bardo");
-            View model = null;
-            View modelHeader = null;
+        /**
+         * Quien atiende el toque y la pulsación larga de los pósters: el mismo
+         * {@code FilmSelectionListener} que usan las otras filas (el del fragmento, que es su
+         * actividad).
+         */
+        private static Object listener(Object fragment, Context context, Class<?> type) {
             try {
-                model = (View) BardoPatch.field(binding, "popularThisWeekTitle");
-                modelHeader = (View) BardoPatch.field(binding, "popularThisWeekHeader");
+                Object own = BardoPatch.field(fragment, "filmSelectionListener");
+                if (type.isInstance(own)) return own;
             } catch (Throwable ignored) {
             }
-            if (model instanceof TextView) {
-                TextView source = (TextView) model;
-                title.setTextSize(TypedValue.COMPLEX_UNIT_PX, source.getTextSize());
-                title.setTextColor(source.getTextColors());
-                title.setTypeface(source.getTypeface());
-                title.setLetterSpacing(source.getLetterSpacing());
-                title.setAllCaps(source.isAllCaps());
-            } else {
-                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                title.setTextColor(0xFF99AABB);
+            Object activity = callOrNull(fragment, "getActivity");
+            if (type.isInstance(activity)) return activity;
+            if (type.isInstance(context)) return context;
+            Log.w(TAG, "Sin FilmSelectionListener: los pósters no responderán");
+            return null;
+        }
+
+        /** Cabecera con las medidas y el estilo de «Popular with friends». */
+        private static View header(Context context, Object binding) {
+            Resources res = context.getResources();
+            String pkg = context.getPackageName();
+            int side = dimen(res, pkg, "activity_horizontal_margin", BardoPatch.dp(context, 16));
+            int top = dimen(res, pkg, "activity_vertical_margin", BardoPatch.dp(context, 16));
+            int bottom = dimen(res, pkg, "item_margin", BardoPatch.dp(context, 8));
+
+            TextView title = new TextView(context);
+            title.setText(titleText(context));
+            int appearance = res.getIdentifier("TextAppearance.Letterboxd.DisplaySmall", "style", pkg);
+            if (appearance != 0) title.setTextAppearance(appearance);
+            // Lo que el tema o el inflador de la app le pongan al título nativo, igual aquí.
+            try {
+                Object model = BardoPatch.field(binding, "popularWithFriendsTitle");
+                if (model instanceof TextView) {
+                    TextView source = (TextView) model;
+                    title.setTextSize(TypedValue.COMPLEX_UNIT_PX, source.getTextSize());
+                    title.setTextColor(source.getTextColors());
+                    title.setTypeface(source.getTypeface());
+                    title.setLetterSpacing(source.getLetterSpacing());
+                    title.setAllCaps(source.isAllCaps());
+                    title.setIncludeFontPadding(source.getIncludeFontPadding());
+                }
+            } catch (Throwable ignored) {
             }
+
+            LinearLayout column = new LinearLayout(context);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.addView(title, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(LinearLayout.HORIZONTAL);
-            if (modelHeader != null) {
-                header.setPadding(modelHeader.getPaddingLeft(), modelHeader.getPaddingTop(),
-                        modelHeader.getPaddingRight(), modelHeader.getPaddingBottom());
-                header.setMinimumHeight(modelHeader.getMinimumHeight());
-            } else {
-                header.setPadding(side, BardoPatch.dp(context, 12), side, BardoPatch.dp(context, 8));
-            }
-            header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            header.addView(title);
+            header.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            header.setPadding(side, 0, side, 0);
+            header.addView(column, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = top;
+            params.bottomMargin = bottom;
+            header.setLayoutParams(params);
             return header;
         }
 
+        /** Alimenta el adapter nativo: un {@code FilmSummaryListAdapter.Item} por película. */
         void show(List<Object> list) {
-            Context context = row.getContext();
-            row.removeAllViews();
-            for (int i = 0; i < list.size(); i++) {
-                final Object film = list.get(i);
-                final ImageView poster = new ImageView(context);
-                poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                final int radius = BardoPatch.dp(context, 4);
-                GradientDrawable placeholder = new GradientDrawable();
-                placeholder.setColor(0xFF2C3440);
-                placeholder.setCornerRadius(radius);
-                poster.setBackground(placeholder);
-                GradientDrawable border = new GradientDrawable();
-                border.setColor(0x00000000);
-                border.setStroke(Math.max(1, BardoPatch.dp(context, 1) / 2), 0x33DDEEFF);
-                border.setCornerRadius(radius);
-                poster.setForeground(border);
-                poster.setOutlineProvider(new ViewOutlineProvider() {
-                    @Override
-                    public void getOutline(View v, Outline outline) {
-                        outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
-                    }
-                });
-                poster.setClipToOutline(true);
-                poster.setContentDescription(nameOf(film));
-                final BardoPatch.FilmRef ref = BardoPatch.FilmRef.from(film);
-                poster.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        openInLetterboxd(v.getContext(), ref);
-                    }
-                });
-                poster.setOnLongClickListener(new View.OnLongClickListener() {
-                    @Override
-                    public boolean onLongClick(View v) {
-                        BardoPatch.openInBardo(v.getContext(), ref, false);
-                        return true;
-                    }
-                });
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(posterWidth, posterHeight);
-                if (i > 0) params.setMarginStart(gap);
-                row.addView(poster, params);
-                loadPoster(poster, BardoBridgeProvider.posterOf(film));
+            try {
+                Class<?> summary = Class.forName("com.letterboxd.api.model.FilmSummary");
+                Constructor<?> item = Class.forName(PKG_ITEM + "FilmSummaryListAdapter$Item")
+                        .getConstructor(summary, String.class, long.class);
+                List<Object> items = new ArrayList<>();
+                for (Object film : list) {
+                    if (!summary.isInstance(film)) continue;
+                    // Igual que los valores por defecto de Item: el id y su hash.
+                    String id = String.valueOf(summary.getMethod("getId").invoke(film));
+                    items.add(item.newInstance(film, id, (long) id.hashCode()));
+                }
+                adapter.getClass().getMethod("submitList", List.class).invoke(adapter, items);
+                root.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+                // Con setHasFixedSize(true) la lista no se vuelve a medir sola al recibir datos.
+                recycler.requestLayout();
+            } catch (Throwable t) {
+                Log.w(TAG, "No se pudo pintar la fila de Bardo", t);
+                root.setVisibility(View.GONE);
             }
-            root.setVisibility(list.isEmpty() ? View.GONE : View.VISIBLE);
         }
     }
 
-    /** La ficha de Letterboxd: su propio enlace, abierto dentro de la app. */
-    private static void openInLetterboxd(Context context, BardoPatch.FilmRef ref) {
+    /**
+     * El título en el idioma en que la APP se está mostrando (sus Resources, no el del
+     * sistema): si su «Popular this week» sale en inglés, inglés; si no y su configuración es
+     * española, español. Con el estilo de las otras cabeceras (solo la primera en mayúscula).
+     */
+    private static String titleText(Context context) {
         try {
-            if (ref.letterboxdUrl == null) {
-                BardoPatch.openInBardo(context, ref, false);
-                return;
-            }
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(ref.letterboxdUrl));
-            intent.setPackage(context.getPackageName());
-            context.startActivity(intent);
-        } catch (Throwable t) {
-            Log.w(TAG, "No se pudo abrir la ficha", t);
+            Resources res = context.getResources();
+            int id = res.getIdentifier("popular_this_week", "string", context.getPackageName());
+            boolean english = id != 0 && "Popular this week".equals(res.getString(id));
+            String language = res.getConfiguration().getLocales().get(0).getLanguage();
+            if (!english && "es".equals(language)) return "Recién llegado a Bardo";
+        } catch (Throwable ignored) {
         }
+        return "New on Bardo";
     }
 
-    private static String nameOf(Object film) {
+    private static int dimen(Resources res, String pkg, String name, int fallback) {
+        int id = res.getIdentifier(name, "dimen", pkg);
+        return id == 0 ? fallback : res.getDimensionPixelSize(id);
+    }
+
+    private static Object callOrNull(Object target, String method) {
         try {
-            Object name = film.getClass().getMethod("getName").invoke(film);
-            return name == null ? null : name.toString();
+            return target.getClass().getMethod(method).invoke(target);
         } catch (Throwable t) {
             return null;
         }
-    }
-
-    private static void loadPoster(final ImageView view, final String url) {
-        if (url == null) return;
-        view.setTag(url);
-        Bitmap cached = POSTERS.get(url);
-        if (cached != null) {
-            view.setImageBitmap(cached);
-            return;
-        }
-        IO.execute(new Runnable() {
-            @Override
-            public void run() {
-                HttpURLConnection connection = null;
-                try {
-                    connection = (HttpURLConnection) new URL(url).openConnection();
-                    connection.setConnectTimeout(10000);
-                    connection.setReadTimeout(15000);
-                    final Bitmap bitmap;
-                    try (InputStream in = connection.getInputStream()) {
-                        bitmap = BitmapFactory.decodeStream(in);
-                    }
-                    if (bitmap == null) return;
-                    POSTERS.put(url, bitmap);
-                    MAIN.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (url.equals(view.getTag())) view.setImageBitmap(bitmap);
-                        }
-                    });
-                } catch (Throwable t) {
-                    Log.w(TAG, "Póster no cargado", t);
-                } finally {
-                    if (connection != null) connection.disconnect();
-                }
-            }
-        });
     }
 }
