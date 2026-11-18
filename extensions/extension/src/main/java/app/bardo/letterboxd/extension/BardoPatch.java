@@ -310,7 +310,7 @@ public final class BardoPatch {
      *   bardo://letterboxd?lb={urlLetterboxd}[&action=request]          si no hay TMDB id
      * </pre>
      */
-    private static void openInBardo(Context context, FilmRef ref, boolean request) {
+    static void openInBardo(Context context, FilmRef ref, boolean request) {
         try {
             Uri.Builder uri = new Uri.Builder().scheme(BARDO_SCHEME);
             if (ref.tmdbId != null) {
@@ -341,7 +341,7 @@ public final class BardoPatch {
     }
 
     /** Datos mínimos de la película, leídos una vez del modelo de Letterboxd. */
-    private static final class FilmRef {
+    static final class FilmRef {
         final String tmdbId;
         final String letterboxdUrl;
 
@@ -399,7 +399,7 @@ public final class BardoPatch {
         return view;
     }
 
-    private static Bitmap logo() {
+    static Bitmap logo() {
         Bitmap bitmap = logoBitmap;
         if (bitmap == null) {
             byte[] bytes = Base64.decode(LOGO_PNG_BASE64, Base64.DEFAULT);
@@ -410,7 +410,7 @@ public final class BardoPatch {
     }
 
     /** Busca una vista por el nombre de su id (p. ej. "trailer_button"), sin depender de R. */
-    private static View findByName(View root, String idName) {
+    static View findByName(View root, String idName) {
         Context context = root.getContext();
         int id = context.getResources().getIdentifier(idName, "id", context.getPackageName());
         return id == 0 ? null : root.findViewById(id);
@@ -429,7 +429,7 @@ public final class BardoPatch {
         return m.invoke(target);
     }
 
-    private static Object field(Object target, String name) throws Exception {
+    static Object field(Object target, String name) throws Exception {
         java.lang.reflect.Field f = target.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(target);
@@ -451,11 +451,11 @@ public final class BardoPatch {
         return true;
     }
 
-    private static boolean isSpanish() {
+    static boolean isSpanish() {
         return "es".equals(Locale.getDefault().getLanguage());
     }
 
-    private static int dp(Context context, int value) {
+    static int dp(Context context, int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, context.getResources().getDisplayMetrics()));
     }

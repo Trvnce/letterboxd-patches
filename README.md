@@ -25,6 +25,20 @@ de desde Play Store.
 | **Bardo buttons** | En la ficha de una película, el logo de Bardo junto al botón del tráiler: abre la película en Bardo. |
 | **Bardo where to watch** | El logo de Bardo en «Dónde verlo» cuando la película está en tu servidor de Plex. |
 | **Bardo bridge** | Deja que Bardo use Letterboxd con tu sesión: notas, amigos, reseñas y diario, y actualizar tu watchlist y tu diario. |
+| **Bardo recently added** | Una fila «Recién llegado a Bardo» en el inicio con las últimas películas de tu servidor. Tocar abre la ficha de Letterboxd; mantener pulsado, la película en Bardo. |
+| **Bardo watchlist filter** | En los filtros de una watchlist (la tuya o la de otro), «Service» › **Bardo** deja solo lo que está en tu servidor. |
+| **Bardo OLED theme** | Interruptor «Negro puro (OLED)» en Ajustes (rueda del perfil › sección Bardo), apagado por defecto. Android 12+. |
+| **Hide Video Store** | Quita el Video Store: el banner de alquiler de la ficha, el carrusel del inicio y la fila del buscador. |
+
+Bardo solo deja en el puente ids de TMDB (qué hay en tu servidor y qué ha llegado último):
+ni la dirección del servidor ni ningún token salen de Bardo.
+
+### Quitar anuncios
+
+Este repositorio no quita anuncios. Si los quieres quitar, añade también en Morphe Manager el
+repositorio de [mvaishak](https://github.com/mvaishak/letterboxd-morphe-patches) y marca de él
+**solo** «Hide ads» (y, si quieres, «Hide sponsored content»): los dos repositorios se aplican
+juntos sin chocar (comprobado con Letterboxd 3.6.7 y su versión 3.0.1).
 
 <!-- PATCHES_START -->
 > **[v1.0.0](https://github.com/Trvnce/letterboxd-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;•&nbsp;&nbsp;`main`&nbsp;&nbsp;•&nbsp;&nbsp;3 patches total

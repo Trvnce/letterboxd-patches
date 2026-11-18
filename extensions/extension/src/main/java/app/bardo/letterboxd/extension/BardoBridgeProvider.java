@@ -65,6 +65,9 @@ import java.util.concurrent.TimeUnit;
  *   setLibrary                Bardo deja aquí qué películas hay en su servidor (extras «ids» =
  *                             ids de TMDB separados por comas): «Dónde verlo» muestra Bardo en
  *                             ellas sin preguntar nada a Bardo. Solo se guarda en el móvil.
+ *                             Extras «recent» (nivel 5): las últimas añadidas al servidor, de la
+ *                             más nueva a la más antigua, para la fila «Recién llegado a Bardo»
+ *                             del inicio. Solo ids de TMDB: nada del servidor sale de Bardo.
  *   diary           [cursor]  una página (100) de TU diario de un año (extras «year»), del
  *                             registro más reciente al más antiguo, RESUMIDA y solo películas:
  *                             {"items":[{id,tmdb,n,y,d,rw,r,l,rev,t,avg,top,p,run}],"next"}.
@@ -176,7 +179,9 @@ public final class BardoBridgeProvider extends ContentProvider {
                 json = diaryPage(requireYear(extras == null ? null : extras.getString("year")),
                         arg == null || arg.isEmpty() ? null : requireCursor(arg));
             } else if ("setLibrary".equals(method)) {
-                json = setLibrary(requireIds(extras == null ? null : extras.getString("ids"), 50000));
+                json = setLibrary(requireIds(extras == null ? null : extras.getString("ids"), 50000),
+                        extras == null || !extras.containsKey("recent") ? null
+                                : requireIds(extras.getString("recent"), 100));
             } else if ("member".equals(method)) {
                 json = memberByUsername(requireUsername(arg));
             } else if ("watchlistAdd".equals(method) || "watchlistRemove".equals(method)) {
@@ -299,10 +304,11 @@ public final class BardoBridgeProvider extends ContentProvider {
      * Lo que sabe hacer el puente (no es la versión publicada del parche: esa va en
      * «patchVersion», sacada del {@code version} de gradle.properties). 2: topPositions, watched, setLibrary y la nota en
      * los eventos. 3: diary (el diario de un año, para el Wrapped). 4: member (de nombre de
-     * usuario a id, para leer la watchlist de otro miembro). Bardo lo lee en el ping para
-     * no pedir lo que un parche viejo no sabe hacer.
+     * usuario a id, para leer la watchlist de otro miembro). 5: «recent» en setLibrary (fila
+     * «Recién llegado a Bardo» del inicio). Bardo lo lee en el ping para no pedir lo que un
+     * parche viejo no sabe hacer.
      */
-    private static final int BRIDGE_LEVEL = 4;
+    private static final int BRIDGE_LEVEL = 5;
 
     /** Nombre de usuario de Letterboxd: letras, dígitos y «_», corto. */
     private static String requireUsername(String name) {
@@ -640,9 +646,15 @@ public final class BardoBridgeProvider extends ContentProvider {
     }
 
     private static final String LIBRARY_KEY = "library";
+    private static final String RECENT_KEY = "recent";
     private static volatile Set<String> library;
+    private static volatile java.util.List<String> recent;
 
-    private String setLibrary(String[] tmdbIds) throws Throwable {
+    /** Cambia cada vez que Bardo deja una biblioteca o unos recientes nuevos. */
+    private static volatile long libraryStamp = System.currentTimeMillis();
+
+    /** @param recentIds {@code null} = Bardo no los manda (versión anterior): no se tocan. */
+    private String setLibrary(String[] tmdbIds, String[] recentIds) throws Throwable {
         Set<String> set = new HashSet<>();
         StringBuilder stored = new StringBuilder();
         for (String id : tmdbIds) {
@@ -650,15 +662,68 @@ public final class BardoBridgeProvider extends ContentProvider {
             if (stored.length() > 0) stored.append(',');
             stored.append(id);
         }
+        java.util.List<String> recentList = null;
+        if (recentIds != null) {
+            recentList = new java.util.ArrayList<>();
+            for (String id : recentIds) {
+                if (!id.isEmpty() && !recentList.contains(id)) recentList.add(id);
+            }
+        }
         Context context = getContext();
         if (context != null) {
-            context.getSharedPreferences(EVENTS_PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(LIBRARY_KEY, stored.toString())
-                    .putLong(LIBRARY_KEY + "At", System.currentTimeMillis())
-                    .apply();
+            android.content.SharedPreferences.Editor editor =
+                    context.getSharedPreferences(EVENTS_PREFS, Context.MODE_PRIVATE).edit()
+                            .putString(LIBRARY_KEY, stored.toString())
+                            .putLong(LIBRARY_KEY + "At", System.currentTimeMillis());
+            if (recentList != null) editor.putString(RECENT_KEY, join(recentList));
+            editor.apply();
         }
         library = set;
+        if (recentList != null) recent = recentList;
+        libraryStamp = System.currentTimeMillis();
+        WATCHLIST_ON_SERVER.clear();
         return "{\"count\":" + set.size() + "}";
+    }
+
+    private static String join(java.util.List<String> ids) {
+        StringBuilder out = new StringBuilder();
+        for (String id : ids) {
+            if (out.length() > 0) out.append(',');
+            out.append(id);
+        }
+        return out.toString();
+    }
+
+    private static android.content.SharedPreferences bridgePrefs() throws Throwable {
+        Context context = (Context) Class.forName("android.app.ActivityThread")
+                .getMethod("currentApplication").invoke(null);
+        return context == null ? null
+                : context.getSharedPreferences(EVENTS_PREFS, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Las últimas películas añadidas al servidor de Bardo (ids de TMDB, la más nueva primero),
+     * según lo último que dejó Bardo. Vacía si nunca las mandó.
+     */
+    static java.util.List<String> recentOnServer() {
+        java.util.List<String> list = recent;
+        if (list != null) return list;
+        list = new java.util.ArrayList<>();
+        try {
+            android.content.SharedPreferences prefs = bridgePrefs();
+            String stored = prefs == null ? "" : prefs.getString(RECENT_KEY, "");
+            for (String id : stored.split(",")) {
+                if (!id.isEmpty()) list.add(id);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "No se pudieron leer los recientes de Bardo", t);
+        }
+        recent = list;
+        return list;
+    }
+
+    static long libraryStamp() {
+        return libraryStamp;
     }
 
     /**
@@ -686,6 +751,94 @@ public final class BardoBridgeProvider extends ContentProvider {
             library = set;
         }
         return set.contains(tmdb);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Filtro «En Bardo» de la watchlist y fila del inicio
+    // ---------------------------------------------------------------------------------------------
+
+    private static final long ON_SERVER_TTL_MS = 10 * 60 * 1000L;
+    private static final int MAX_WATCHLIST_PAGES = 30;
+
+    /** memberId → (cuándo, LIDs de su watchlist que están en el servidor, en su orden). */
+    private static final Map<String, Object[]> WATCHLIST_ON_SERVER = new ConcurrentHashMap<>();
+
+    /**
+     * LIDs de la watchlist de {@code memberId} que están en el servidor de Bardo, en el orden de
+     * la watchlist, como mucho {@code max}. Lee la watchlist entera (100 por página) y la
+     * recuerda 10 min. Bloquea: nunca desde el hilo principal.
+     */
+    static java.util.List<String> watchlistOnServer(String memberId, int max) throws Throwable {
+        if (memberId == null) memberId = myMemberId();
+        Object[] cached = WATCHLIST_ON_SERVER.get(memberId);
+        if (cached != null && System.currentTimeMillis() - (Long) cached[0] < ON_SERVER_TTL_MS) {
+            @SuppressWarnings("unchecked")
+            java.util.List<String> lids = (java.util.List<String>) cached[1];
+            return lids.size() > max ? lids.subList(0, max) : lids;
+        }
+        java.util.List<String> lids = new java.util.ArrayList<>();
+        String cursor = null;
+        for (int page = 0; page < MAX_WATCHLIST_PAGES; page++) {
+            Object response = watchlistResponse(memberId, cursor);
+            Object items = response.getClass().getMethod("getItems").invoke(response);
+            if (items instanceof java.util.List) {
+                for (Object film : (java.util.List<?>) items) {
+                    if (film == null) continue;
+                    if (isOnServer(tmdbOfFilm(film))) {
+                        lids.add(String.valueOf(film.getClass().getMethod("getId").invoke(film)));
+                    }
+                }
+            }
+            Object next = response.getClass().getMethod("getNext").invoke(response);
+            if (next == null) break;
+            cursor = next.toString();
+        }
+        WATCHLIST_ON_SERVER.put(memberId, new Object[]{System.currentTimeMillis(), lids});
+        return lids.size() > max ? lids.subList(0, max) : lids;
+    }
+
+    /** Tus cambios de watchlist dentro de Letterboxd invalidan el cruce. */
+    private static void forgetWatchlistOnServer() {
+        WATCHLIST_ON_SERVER.clear();
+    }
+
+    /**
+     * Las películas de Letterboxd de unos ids de TMDB (hasta 100), en el MISMO orden que la
+     * lista (las que Letterboxd no conoce se omiten). Bloquea: nunca desde el hilo principal.
+     */
+    static java.util.List<Object> filmsByTmdb(java.util.List<String> tmdbIds) throws Throwable {
+        java.util.List<Object> out = new java.util.ArrayList<>();
+        if (tmdbIds.isEmpty()) return out;
+        Set<String> ids = new java.util.LinkedHashSet<>();
+        for (String id : tmdbIds) ids.add("tmdb:" + id);
+        Object response = filmsQuery(ids, ids.size(), null, false);
+        Object items = response.getClass().getMethod("getItems").invoke(response);
+        Map<String, Object> byTmdb = new java.util.HashMap<>();
+        if (items instanceof java.util.List) {
+            for (Object film : (java.util.List<?>) items) {
+                if (film == null) continue;
+                String tmdb = tmdbOfFilm(film);
+                if (tmdb != null) byTmdb.put(tmdb, film);
+            }
+        }
+        for (String id : tmdbIds) {
+            Object film = byTmdb.get(id);
+            if (film != null) out.add(film);
+        }
+        return out;
+    }
+
+    /** Póster de una película de la API (para pintarlo en la fila del inicio). */
+    static String posterOf(Object film) {
+        return filmPosterUrl(film);
+    }
+
+    static String tmdbOf(Object film) {
+        try {
+            return tmdbOfFilm(film);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static String myMemberId() throws Throwable {
@@ -746,7 +899,10 @@ public final class BardoBridgeProvider extends ContentProvider {
     public static void onWatchlist(String filmId, Object request) {
         try {
             Object on = request.getClass().getMethod("getInWatchlist").invoke(request);
-            if (on instanceof Boolean) record("watchlist", filmId, (Boolean) on);
+            if (on instanceof Boolean) {
+                forgetWatchlistOnServer();
+                record("watchlist", filmId, (Boolean) on);
+            }
         } catch (Throwable t) {
             Log.w(TAG, "onWatchlist", t);
         }
@@ -766,7 +922,10 @@ public final class BardoBridgeProvider extends ContentProvider {
     public static void onRelationship(String filmId, Object request) {
         try {
             Object inWatchlist = request.getClass().getMethod("getInWatchlist").invoke(request);
-            if (inWatchlist instanceof Boolean) record("watchlist", filmId, (Boolean) inWatchlist);
+            if (inWatchlist instanceof Boolean) {
+                forgetWatchlistOnServer();
+                record("watchlist", filmId, (Boolean) inWatchlist);
+            }
             Object watched = request.getClass().getMethod("getWatched").invoke(request);
             if (Boolean.TRUE.equals(watched)) record("watched", filmId, true);
             // rating es un Nullable de la API: null = sin cambios, Nullable$Null = quitar la
@@ -1012,6 +1171,33 @@ public final class BardoBridgeProvider extends ContentProvider {
      * Devuelve {@code {"items":[{"lid","tmdb","name","year"}],"next":"cursor"}}.
      */
     private static String watchlistPage(String memberId, String cursor) throws Throwable {
+        Object response = watchlistResponse(memberId, cursor);
+        StringBuilder json = new StringBuilder("{\"items\":[");
+        Object items = response.getClass().getMethod("getItems").invoke(response);
+        boolean first = true;
+        if (items instanceof java.util.List) {
+            for (Object film : (java.util.List<?>) items) {
+                if (film == null) continue;
+                String tmdb = tmdbOfFilm(film);
+                Object year = film.getClass().getMethod("getReleaseYear").invoke(film);
+                String poster = filmPosterUrl(film);
+                if (!first) json.append(',');
+                first = false;
+                json.append("{\"lid\":").append(quote(String.valueOf(film.getClass().getMethod("getId").invoke(film))))
+                        .append(",\"tmdb\":").append(tmdb == null ? "null" : quote(tmdb))
+                        .append(",\"name\":").append(quote(String.valueOf(film.getClass().getMethod("getName").invoke(film))))
+                        .append(",\"year\":").append(year == null ? "null" : year.toString())
+                        .append(",\"poster\":").append(poster == null ? "null" : quote(poster))
+                        .append('}');
+            }
+        }
+        Object next = response.getClass().getMethod("getNext").invoke(response);
+        json.append("],\"next\":").append(next == null ? "null" : quote(next.toString())).append('}');
+        return json.toString();
+    }
+
+    /** Una página (100) de la watchlist de un miembro (por defecto, el de la sesión), tal cual. */
+    private static Object watchlistResponse(String memberId, String cursor) throws Throwable {
         if (memberId == null) {
             Class<?> cmm = Class.forName("com.letterboxd.letterboxd.services.CurrentMemberManager");
             Object manager = cmm.getField("INSTANCE").get(null);
@@ -1059,42 +1245,7 @@ public final class BardoBridgeProvider extends ContentProvider {
             }
         }
         if (response == null) throw new NoSuchMethodException("MembersApi.watchlist(IWatchlistQueryParams)");
-
-        StringBuilder json = new StringBuilder("{\"items\":[");
-        Object items = response.getClass().getMethod("getItems").invoke(response);
-        boolean first = true;
-        if (items instanceof java.util.List) {
-            for (Object film : (java.util.List<?>) items) {
-                if (film == null) continue;
-                String tmdb = null;
-                Object links = film.getClass().getMethod("getLinks").invoke(film);
-                if (links instanceof java.util.List) {
-                    for (Object link : (java.util.List<?>) links) {
-                        if (link == null) continue;
-                        Object type = link.getClass().getMethod("getType").invoke(link);
-                        Object value = type == null ? null : type.getClass().getMethod("getValue").invoke(type);
-                        if ("tmdb".equals(value)) {
-                            Object id = link.getClass().getMethod("getId").invoke(link);
-                            if (id != null) tmdb = id.toString();
-                            break;
-                        }
-                    }
-                }
-                Object year = film.getClass().getMethod("getReleaseYear").invoke(film);
-                String poster = filmPosterUrl(film);
-                if (!first) json.append(',');
-                first = false;
-                json.append("{\"lid\":").append(quote(String.valueOf(film.getClass().getMethod("getId").invoke(film))))
-                        .append(",\"tmdb\":").append(tmdb == null ? "null" : quote(tmdb))
-                        .append(",\"name\":").append(quote(String.valueOf(film.getClass().getMethod("getName").invoke(film))))
-                        .append(",\"year\":").append(year == null ? "null" : year.toString())
-                        .append(",\"poster\":").append(poster == null ? "null" : quote(poster))
-                        .append('}');
-            }
-        }
-        Object next = response.getClass().getMethod("getNext").invoke(response);
-        json.append("],\"next\":").append(next == null ? "null" : quote(next.toString())).append('}');
-        return json.toString();
+        return response;
     }
 
     /**
