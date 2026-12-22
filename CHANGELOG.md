@@ -1,3 +1,9 @@
+## [1.4.1](https://github.com/Trvnce/letterboxd-patches/compare/v1.4.0...v1.4.1) (2026-12-22)
+
+### 🚀 Updated App Support
+
+* compatible con Letterboxd 3.6.14 ([13a53af](https://github.com/Trvnce/letterboxd-patches/commit/13a53af9af31aaecb518acf686dc085d9e6665f9))
+
 ## [1.4.0](https://github.com/Trvnce/letterboxd-patches/compare/v1.3.0...v1.4.0) (2026-12-22)
 
 ### ✨ New Features
